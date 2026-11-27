@@ -132,3 +132,38 @@ Each phase ends with something you can run in the dev client.
 4. **Goals:** all of them, each configurable and combinable: target level, target XP, log count (total or per log type), time spent, GP earned, and nest count. Each active goal gets a progress bar and an ETA in the panel. Goals can be session-scoped or lifetime.
 5. **History:** no fixed cap. Sessions are saved to a JSON-lines file per account in the plugin's data folder, through RuneLite's `Filepath` utility (a Hub requirement; it uses `internalName = "comprehensivewoodcutting"`), which holds far more than `ConfigManager` can. The panel pages through history, and an **Export CSV** button uses `Filepath.Chooser` for the save dialog. A lifetime-totals summary is updated as sessions are saved, so it doesn't need to re-read the whole file.
 6. **Forestry:** v1 covers **every Forestry event**. Phase 5 is split into one sub-step per event so each can be tested on its own.
+
+---
+
+## 7. Status and handoff (updated 2026-11-27)
+
+**Done**
+- **Phase 0 (environment):** Git, JDK 11 (Temurin), GitHub CLI and IntelliJ are installed. The project is built from `runelite/example-plugin` and renamed. The plugin loads in the dev client.
+- **Phase 1 (core tracking):** tested in game and working.
+  - `data/TreeType`: 17 tree types, each with its log item ID and in-game tree names.
+  - `data/WoodcuttingAnimations`: the same chopping animation set as RuneLite's core Woodcutting plugin, felling axes included.
+  - `tracking/ChopStateTracker`: chopping state from the animation, with a 3-tick grace period between swings.
+  - `tracking/InventoryLogDiff` and `tracking/LogAttribution`: logs are counted from inventory gains. A Woodcutting XP drop while chopping with no new inventory log counts one log of the last tree clicked "Chop down"/"Cut". This covers an open log basket (which plugins can't read) and infernal axe burns.
+  - `tracking/SessionTracker`, `WoodcuttingSession`, `Rates`: session totals, per-hour rates and time to level. A session starts on the first activity and ends on logout (a login screen during a world hop is ignored) or `::cwreset`.
+  - Debug chat lines prefixed `[CW]` (config "Debug chat messages", default on), plus the `::cwstats` and `::cwreset` chat commands.
+  - 21 unit tests in `src/test/java/.../tracking`.
+
+**Verified in game:** log counts per tree, log basket logs, XP, `::cwstats`, withdrawn logs not counted, logout ends the session, a World Switcher hop keeps it.
+
+**Not verified yet:** `::cwreset`, nest counting, infernal axe burns, Forestry double logs.
+
+**Known limitations**
+- Session time includes idle time, so rates don't pause.
+- Any Woodcutting XP counts toward the session, including lamps.
+
+**Next: Phase 2 (sidebar panel)**
+1. `ui/WoodcuttingPanel` with a `NavigationButton`. Live totals, rates, GP/hr (setting: GE / high alch / hidden), and per-tree rows.
+2. A goals model and editor for every goal type (level, XP, logs total or per type, time, GP, nests), session or lifetime, with progress bars and ETAs.
+3. `persistence/SessionHistoryStore`: JSON lines per account through RuneLite's `Filepath` utility (`internalName = "comprehensivewoodcutting"`), using the injected `Gson`. Save on logout and reset, keep a running lifetime summary, page through history, and export CSV with `Filepath.Chooser`.
+4. Once the panel shows the same information, remove or tone down the `[CW]` debug chat lines.
+
+**Working notes**
+- Build and test: `./gradlew build`. Run the dev client: `./gradlew run`.
+- Logging in with a Jagex account: launch RuneLite once from the Jagex Launcher with `--insecure-write-credentials` set in "RuneLite (configure)". That writes `~/.runelite/credentials.properties`, which the dev client then uses. Never commit or share that file.
+- Follow `AGENTS.md` (RuneLite's plugin guidelines). In particular: use gameval constants, use `Filepath` for file I/O, no reflection, and no blocking I/O on the client thread.
+- Commits use the noreply address `25707160+snider967@users.noreply.github.com`, set in this repo's git config.

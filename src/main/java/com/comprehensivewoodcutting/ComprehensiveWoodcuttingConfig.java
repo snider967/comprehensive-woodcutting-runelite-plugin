@@ -10,11 +10,11 @@ public interface ComprehensiveWoodcuttingConfig extends Config
 	String GROUP = "comprehensivewoodcutting";
 
 	@ConfigItem(
-		keyName = "showLoginMessage",
-		name = "Show login message",
-		description = "Print a chat message on login confirming the plugin is loaded (temporary, for Phase 0)"
+		keyName = "debugMessages",
+		name = "Debug chat messages",
+		description = "Print a chat message for each log, XP drop and nest the plugin counts (temporary, for testing Phase 1)"
 	)
-	default boolean showLoginMessage()
+	default boolean debugMessages()
 	{
 		return true;
 	}
