@@ -20,7 +20,7 @@ public class SessionTrackerTest
 		SessionTracker tracker = new SessionTracker(Clock.fixed(T0, ZoneOffset.UTC));
 		assertNull(tracker.getCurrent());
 
-		tracker.recordLogs(TreeType.OAK, 1);
+		tracker.recordLogs(TreeType.OAK, 1, 0, 0);
 		assertEquals(T0, tracker.getCurrent().getStart());
 	}
 
@@ -28,9 +28,9 @@ public class SessionTrackerTest
 	public void totalsAccumulate()
 	{
 		SessionTracker tracker = new SessionTracker(Clock.fixed(T0, ZoneOffset.UTC));
-		tracker.recordLogs(TreeType.OAK, 1);
-		tracker.recordLogs(TreeType.OAK, 2);
-		tracker.recordLogs(TreeType.YEW, 1);
+		tracker.recordLogs(TreeType.OAK, 1, 0, 0);
+		tracker.recordLogs(TreeType.OAK, 2, 0, 0);
+		tracker.recordLogs(TreeType.YEW, 1, 0, 0);
 		tracker.recordXp(37);
 		tracker.recordXp(175);
 		tracker.recordNest();
@@ -47,8 +47,8 @@ public class SessionTrackerTest
 	{
 		SessionTracker tracker = new SessionTracker(Clock.fixed(T0, ZoneOffset.UTC));
 		tracker.recordXp(0);
-		tracker.recordLogs(TreeType.OAK, 0);
-		tracker.recordLogs(null, 3);
+		tracker.recordLogs(TreeType.OAK, 0, 0, 0);
+		tracker.recordLogs(null, 3, 0, 0);
 		assertNull(tracker.getCurrent());
 	}
 

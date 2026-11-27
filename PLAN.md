@@ -130,7 +130,7 @@ Each phase ends with something you can run in the dev client.
 2. **Session boundary:** a session ends **on logout**. World hops (`GameState.HOPPING`) and loading screens do not end it. A manual "Reset session" button in the panel also ends it.
 3. **GP/hr basis:** a setting with three options: GE price, high-alch value, or "don't show".
 4. **Goals:** all of them, each configurable and combinable: target level, target XP, log count (total or per log type), time spent, GP earned, and nest count. Each active goal gets a progress bar and an ETA in the panel. Goals can be session-scoped or lifetime.
-5. **History:** no fixed cap. Sessions are saved to a JSON-lines file per account in the plugin's data folder, through RuneLite's `Filepath` utility (a Hub requirement; it uses `internalName = "comprehensivewoodcutting"`), which holds far more than `ConfigManager` can. The panel pages through history, and an **Export CSV** button uses `Filepath.Chooser` for the save dialog. A lifetime-totals summary is updated as sessions are saved, so it doesn't need to re-read the whole file.
+5. **History:** no fixed cap. Sessions are saved to a JSON-lines file per account in the plugin's data folder, through RuneLite's `Filepath` utility (a Hub requirement; it uses `internalName = "comprehensivewoodcutting"`), which holds far more than `ConfigManager` can. The panel pages through history, and an **Export CSV** button uses `Filepath.Chooser` for the save dialog. Lifetime totals are added up from the history file when you log in, so the file is the only source of truth.
 6. **Forestry:** v1 covers **every Forestry event**. Phase 5 is split into one sub-step per event so each can be tested on its own.
 
 ---

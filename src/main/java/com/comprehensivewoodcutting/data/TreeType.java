@@ -57,6 +57,12 @@ public enum TreeType
 		this.treeNames = treeNames;
 	}
 
+	@Override
+	public String toString()
+	{
+		return displayName;
+	}
+
 	/**
 	 * @return the tree type that gives this log, or null if the item is not a tracked log
 	 */

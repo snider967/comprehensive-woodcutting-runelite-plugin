@@ -19,6 +19,8 @@ public class WoodcuttingSession
 	private Instant end;
 	private long xpGained;
 	private int nests;
+	private long geValue;
+	private long haValue;
 	private final Map<TreeType, Integer> logs = new EnumMap<>(TreeType.class);
 
 	public WoodcuttingSession(Instant start)
@@ -31,9 +33,11 @@ public class WoodcuttingSession
 		xpGained += xp;
 	}
 
-	void addLogs(TreeType type, int count)
+	void addLogs(TreeType type, int count, long geEach, long haEach)
 	{
 		logs.merge(type, count, Integer::sum);
+		geValue += geEach * count;
+		haValue += haEach * count;
 	}
 
 	void addNest()

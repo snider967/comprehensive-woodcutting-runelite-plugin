@@ -39,11 +39,15 @@ public class SessionTracker
 		}
 	}
 
-	public void recordLogs(TreeType type, int count)
+	/**
+	 * @param geEach Grand Exchange price of one log
+	 * @param haEach high alch value of one log
+	 */
+	public void recordLogs(TreeType type, int count, long geEach, long haEach)
 	{
 		if (type != null && count > 0)
 		{
-			session().addLogs(type, count);
+			session().addLogs(type, count, geEach, haEach);
 		}
 	}
 
