@@ -19,7 +19,7 @@ public final class GoalEvaluator
 	 * @param skillXp        the player's current Woodcutting XP
 	 * @param session        totals for the running session (empty if none)
 	 * @param overall        totals across all saved sessions plus the running one
-	 * @param sessionElapsed how long the running session has lasted, used for rates
+	 * @param sessionElapsed the running session's time used for rates (active or total, per the rate basis setting)
 	 */
 	public static GoalProgress evaluate(Goal goal, long skillXp, Totals session, Totals overall,
 		Duration sessionElapsed, PriceMode priceMode)
@@ -74,11 +74,13 @@ public final class GoalEvaluator
 			case LOGS_OF_TYPE:
 				return goal.getTree() == null ? 0 : totals.getLogs(goal.getTree());
 			case TIME:
-				return totals.getMillis() / 60_000;
+				return totals.getActiveMillis() / 60_000;
 			case GP:
 				return priceMode == PriceMode.HIGH_ALCH ? totals.getHaValue() : totals.getGeValue();
 			case NESTS:
 				return totals.getNests();
+			case FORESTRY_EVENTS:
+				return totals.getForestryEvents();
 			default:
 				return 0;
 		}

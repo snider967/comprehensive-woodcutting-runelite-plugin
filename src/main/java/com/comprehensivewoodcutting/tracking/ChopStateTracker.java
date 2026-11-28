@@ -33,6 +33,14 @@ public class ChopStateTracker
 		return lastChopTick != Integer.MIN_VALUE && currentTick - lastChopTick <= GRACE_TICKS;
 	}
 
+	/**
+	 * @return whether a chopping animation was seen within the last {@code ticks} ticks
+	 */
+	public boolean choppedWithin(int ticks)
+	{
+		return lastChopTick != Integer.MIN_VALUE && currentTick - lastChopTick <= ticks;
+	}
+
 	public void reset()
 	{
 		lastChopTick = Integer.MIN_VALUE;

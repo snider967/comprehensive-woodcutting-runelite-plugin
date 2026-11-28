@@ -1,5 +1,9 @@
 package com.comprehensivewoodcutting;
 
+import com.comprehensivewoodcutting.data.ForestryEvent;
+import com.comprehensivewoodcutting.data.ForestryHelpers;
+import com.comprehensivewoodcutting.data.NestType;
+import com.comprehensivewoodcutting.data.StumpIds;
 import com.comprehensivewoodcutting.data.TreeType;
 import com.comprehensivewoodcutting.data.WoodcuttingAnimations;
 import com.comprehensivewoodcutting.goals.Goal;
@@ -10,16 +14,25 @@ import com.comprehensivewoodcutting.goals.GoalType;
 import com.comprehensivewoodcutting.persistence.CsvExporter;
 import com.comprehensivewoodcutting.persistence.SessionHistoryStore;
 import com.comprehensivewoodcutting.persistence.SessionRecord;
+import com.comprehensivewoodcutting.tracking.AlertTracker;
 import com.comprehensivewoodcutting.tracking.ChopStateTracker;
+import com.comprehensivewoodcutting.tracking.ForestryTracker;
 import com.comprehensivewoodcutting.tracking.InventoryLogDiff;
 import com.comprehensivewoodcutting.tracking.LogAttribution;
 import com.comprehensivewoodcutting.tracking.Rates;
 import com.comprehensivewoodcutting.tracking.SessionTracker;
 import com.comprehensivewoodcutting.tracking.Totals;
+import com.comprehensivewoodcutting.tracking.TreeRespawn;
+import com.comprehensivewoodcutting.tracking.TreeTracker;
 import com.comprehensivewoodcutting.tracking.WoodcuttingSession;
+import com.comprehensivewoodcutting.ui.ForestryInfoOverlay;
+import com.comprehensivewoodcutting.ui.ForestryOverlay;
 import com.comprehensivewoodcutting.ui.PanelIcon;
 import com.comprehensivewoodcutting.ui.PanelListener;
 import com.comprehensivewoodcutting.ui.PanelSnapshot;
+import com.comprehensivewoodcutting.ui.SessionStatsOverlay;
+import com.comprehensivewoodcutting.ui.TreeMinimapOverlay;
+import com.comprehensivewoodcutting.ui.TreeOverlay;
 import com.comprehensivewoodcutting.ui.WoodcuttingPanel;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
@@ -44,19 +57,35 @@ import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.Experience;
+import net.runelite.api.GameObject;
 import net.runelite.api.GameState;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
+import net.runelite.api.NPC;
+import net.runelite.api.ObjectComposition;
 import net.runelite.api.Player;
+import net.runelite.api.Scene;
 import net.runelite.api.Skill;
+import net.runelite.api.Tile;
+import net.runelite.api.WorldView;
+import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.CommandExecuted;
+import net.runelite.api.events.GameObjectDespawned;
+import net.runelite.api.events.GameObjectSpawned;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ItemContainerChanged;
+import net.runelite.api.events.ItemSpawned;
 import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.api.events.NpcChanged;
+import net.runelite.api.events.NpcDespawned;
+import net.runelite.api.events.NpcSpawned;
+import net.runelite.api.events.OverheadTextChanged;
+import net.runelite.api.events.ScriptPreFired;
 import net.runelite.api.events.StatChanged;
 import net.runelite.api.gameval.InventoryID;
+import net.runelite.client.Notifier;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
@@ -67,6 +96,7 @@ import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
+import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.util.Filepath;
 import net.runelite.client.util.QuantityFormatter;
 import net.runelite.client.util.Text;
@@ -110,6 +140,50 @@ public class ComprehensiveWoodcuttingPlugin extends Plugin
 
 	@Inject
 	private Gson gson;
+
+	@Inject
+	private Notifier notifier;
+
+	@Inject
+	private OverlayManager overlayManager;
+
+	@Inject
+	private TreeTracker treeTracker;
+
+	@Inject
+	private ForestryTracker forestry;
+
+	@Inject
+	private TreeOverlay treeOverlay;
+
+	@Inject
+	private TreeMinimapOverlay treeMinimapOverlay;
+
+	@Inject
+	private ForestryOverlay forestryOverlay;
+
+	@Inject
+	private ForestryInfoOverlay forestryInfoOverlay;
+
+	@Inject
+	private SessionStatsOverlay sessionStatsOverlay;
+
+	private final AlertTracker alerts = new AlertTracker();
+
+	/**
+	 * How recently you must have chopped for a Forestry event to count as joined (about 12 seconds).
+	 */
+	private static final int JOIN_WINDOW_TICKS = 20;
+
+	/**
+	 * Active Forestry events you were chopping near when they started. Client thread only.
+	 */
+	private final java.util.Set<ForestryEvent> joinedEvents = java.util.EnumSet.noneOf(ForestryEvent.class);
+
+	/**
+	 * The last snapshot sent to the panel, also read by the in-game stats box.
+	 */
+	private volatile PanelSnapshot latestSnapshot;
 
 	private final ChopStateTracker chopState = new ChopStateTracker();
 	private final InventoryLogDiff inventoryDiff = new InventoryLogDiff();
@@ -164,6 +238,15 @@ public class ComprehensiveWoodcuttingPlugin extends Plugin
 			clientToolbar.addNavigation(navButton);
 		}
 
+		treeTracker.clearAll();
+		forestry.clear();
+		alerts.reset();
+		overlayManager.add(treeOverlay);
+		overlayManager.add(treeMinimapOverlay);
+		overlayManager.add(forestryOverlay);
+		overlayManager.add(forestryInfoOverlay);
+		overlayManager.add(sessionStatsOverlay);
+
 		// If the plugin is turned on while logged in, take baselines and load data now
 		clientThread.invoke(() ->
 		{
@@ -173,8 +256,42 @@ public class ComprehensiveWoodcuttingPlugin extends Plugin
 				snapshotInventory(client.getItemContainer(InventoryID.INV));
 				onAccountLoggedIn();
 				loadGoals();
+				scanScene();
 			}
 		});
+	}
+
+	/**
+	 * One-off scan for trees and Forestry entities already loaded when the plugin starts.
+	 * After this, spawn and despawn events keep everything up to date.
+	 */
+	private void scanScene()
+	{
+		WorldView view = client.getTopLevelWorldView();
+		Scene scene = view.getScene();
+		Tile[][][] tiles = scene.getTiles();
+		int plane = view.getPlane();
+		for (Tile[] row : tiles[plane])
+		{
+			for (Tile tile : row)
+			{
+				if (tile == null)
+				{
+					continue;
+				}
+				for (GameObject object : tile.getGameObjects())
+				{
+					if (object != null)
+					{
+						objectSpawned(object);
+					}
+				}
+			}
+		}
+		for (NPC npc : view.npcs())
+		{
+			npcSpawned(npc);
+		}
 	}
 
 	@Override
@@ -183,6 +300,14 @@ public class ComprehensiveWoodcuttingPlugin extends Plugin
 		saveSession(sessions.endSession());
 		resetBaselines();
 		clientToolbar.removeNavigation(navButton);
+		overlayManager.remove(treeOverlay);
+		overlayManager.remove(treeMinimapOverlay);
+		overlayManager.remove(forestryOverlay);
+		overlayManager.remove(forestryInfoOverlay);
+		overlayManager.remove(sessionStatsOverlay);
+		treeTracker.clearAll();
+		forestry.clear();
+		alerts.reset();
 		panel = null;
 		navButton = null;
 		goals.clear();
@@ -199,6 +324,13 @@ public class ComprehensiveWoodcuttingPlugin extends Plugin
 
 		// Only a real logout ends the session. As a safeguard, a login screen seen during a world hop
 		// (between HOPPING and the next LOGGED_IN) is not treated as a logout.
+		if (state == GameState.LOADING || state == GameState.HOPPING)
+		{
+			// Every object respawns after a scene load, so start the tree list fresh
+			treeTracker.clearTrees();
+			forestry.sceneReloading(System.currentTimeMillis());
+		}
+
 		if (state == GameState.HOPPING)
 		{
 			hopping = true;
@@ -212,8 +344,190 @@ public class ComprehensiveWoodcuttingPlugin extends Plugin
 		{
 			saveSession(sessions.endSession());
 			resetBaselines();
+			treeTracker.clearAll();
+			forestry.clear();
+			alerts.reset();
 			pushSnapshot();
 		}
+	}
+
+	// ---- Trees, stumps and Forestry entities ----
+
+	@Subscribe
+	public void onGameObjectSpawned(GameObjectSpawned event)
+	{
+		objectSpawned(event.getGameObject());
+	}
+
+	@Subscribe
+	public void onGameObjectDespawned(GameObjectDespawned event)
+	{
+		GameObject object = event.getGameObject();
+		treeTracker.removeTree(object);
+		forestry.remove(object);
+	}
+
+	@Subscribe
+	public void onNpcSpawned(NpcSpawned event)
+	{
+		npcSpawned(event.getNpc());
+	}
+
+	@Subscribe
+	public void onNpcDespawned(NpcDespawned event)
+	{
+		forestry.remove(event.getNpc());
+	}
+
+	@Subscribe
+	public void onNpcChanged(NpcChanged event)
+	{
+		// Entlings change ID once pruned and bushes once fruited
+		forestry.remove(event.getNpc());
+		npcSpawned(event.getNpc());
+	}
+
+	@Subscribe
+	public void onOverheadTextChanged(OverheadTextChanged event)
+	{
+		if (event.getActor() instanceof NPC
+			&& ((NPC) event.getActor()).getId() == net.runelite.api.gameval.NpcID.GATHERING_EVENT_ENTLINGS_NPC_01)
+		{
+			String hint = ForestryHelpers.entlingPrune(event.getOverheadText());
+			if (hint != null)
+			{
+				forestry.setEntlingHint(event.getActor(), hint);
+			}
+		}
+	}
+
+	@Subscribe
+	public void onScriptPreFired(ScriptPreFired event)
+	{
+		// The game runs script 5474 to draw a stump's respawn countdown: args are coord, object ID, ..., ticks
+		if (event.getScriptId() != 5474 || event.getScriptEvent() == null)
+		{
+			return;
+		}
+		Object[] args = event.getScriptEvent().getArguments();
+		if (args == null || args.length < 6)
+		{
+			return;
+		}
+		int coord = (Integer) args[1];
+		int objectId = (Integer) args[2];
+		int ticks = (Integer) args[5];
+		if (!StumpIds.isStump(objectId))
+		{
+			return;
+		}
+
+		WorldPoint location = WorldPoint.fromCoord(coord);
+		GameObject stump = findGameObject(location);
+		int sizeX = stump == null ? 1 : stump.sizeX();
+		int sizeY = stump == null ? 1 : stump.sizeY();
+		TreeRespawn respawn = new TreeRespawn(location, sizeX, sizeY, System.currentTimeMillis(), ticks * 600L);
+		treeTracker.addRespawn(respawn);
+
+		Player player = client.getLocalPlayer();
+		if (player != null && chopState.isChopping() && respawn.covers(player.getWorldLocation(), 1))
+		{
+			notifier.notify(config.treeDepletedNotification(), "Your tree fell.");
+		}
+	}
+
+	private void objectSpawned(GameObject object)
+	{
+		ForestryEvent event = ForestryEvent.forObject(object.getId());
+		if (event != null)
+		{
+			forestryEntity(object, event);
+			return;
+		}
+		TreeType type = treeTypeOf(object);
+		if (type != null)
+		{
+			treeTracker.addTree(object, type);
+		}
+	}
+
+	private void npcSpawned(NPC npc)
+	{
+		ForestryEvent event = ForestryEvent.forNpc(npc.getId());
+		if (event != null)
+		{
+			forestryEntity(npc, event);
+		}
+	}
+
+	private void forestryEntity(Object entity, ForestryEvent event)
+	{
+		if (forestry.add(entity, event, System.currentTimeMillis()))
+		{
+			// Like the game's reward rule: you join an event if you were chopping when it started
+			if (chopState.choppedWithin(JOIN_WINDOW_TICKS))
+			{
+				joinedEvents.add(event);
+				sessions.recordForestryEvent();
+			}
+			log.debug("Forestry event started: {}", event.getDisplayName());
+			notifier.notify(config.forestryNotification(), "Forestry: " + event.getDisplayName() + " has started!");
+		}
+	}
+
+	/**
+	 * Recognises a tree by its name and chop option, so every variant of a tree works without an ID list.
+	 */
+	private TreeType treeTypeOf(GameObject object)
+	{
+		ObjectComposition def = client.getObjectDefinition(object.getId());
+		if (def == null)
+		{
+			return null;
+		}
+		if (def.getImpostorIds() != null)
+		{
+			def = def.getImpostor();
+			if (def == null)
+			{
+				return null;
+			}
+		}
+		String[] actions = def.getActions();
+		if (actions == null)
+		{
+			return null;
+		}
+		for (String action : actions)
+		{
+			if (action != null && (action.startsWith("Chop") || action.equals("Cut")))
+			{
+				return TreeType.fromTreeName(def.getName());
+			}
+		}
+		return null;
+	}
+
+	private GameObject findGameObject(WorldPoint location)
+	{
+		net.runelite.api.coords.LocalPoint lp = net.runelite.api.coords.LocalPoint.fromWorld(client, location);
+		if (lp == null)
+		{
+			return null;
+		}
+		Tile tile = client.getTopLevelWorldView().getScene().getTiles()[location.getPlane()][lp.getSceneX()][lp.getSceneY()];
+		if (tile == null)
+		{
+			return null;
+		}
+		for (GameObject object : tile.getGameObjects())
+		{
+			if (object != null && StumpIds.isStump(object.getId()))
+			{
+				return object;
+			}
+		}
+		return null;
 	}
 
 	@Subscribe
@@ -252,6 +566,18 @@ public class ComprehensiveWoodcuttingPlugin extends Plugin
 		Player player = client.getLocalPlayer();
 		boolean chopping = player != null && WoodcuttingAnimations.isChopping(player.getAnimation());
 		chopState.onTick(client.getTickCount(), chopping);
+		if (alerts.stoppedChopping(chopState.isChopping(), (int) Math.ceil(config.idleDelaySeconds() / 0.6)))
+		{
+			notifier.notify(config.idleNotification(), "You've stopped chopping.");
+		}
+		treeTracker.expire(System.currentTimeMillis());
+
+		// Active time: chopping, or taking part in a Forestry event you joined
+		joinedEvents.retainAll(forestry.activeEventSet());
+		if (chopState.isChopping() || !joinedEvents.isEmpty())
+		{
+			sessions.recordActive(600);
+		}
 
 		Map<TreeType, Integer> logs = logAttribution.settle(chopState.isChopping(), currentTree);
 		for (Map.Entry<TreeType, Integer> entry : logs.entrySet())
@@ -291,8 +617,15 @@ public class ComprehensiveWoodcuttingPlugin extends Plugin
 			return;
 		}
 
+		if (alerts.leveledUp(event.getLevel()))
+		{
+			notifier.notify(config.levelUpNotification(), "Woodcutting level " + event.getLevel() + "!");
+		}
+
 		int xp = event.getXp();
-		if (lastXp >= 0 && xp > lastXp)
+		// Only XP earned while woodcutting or during a Forestry event counts, so lamps and the like don't
+		boolean woodcutting = chopState.choppedWithin(10) || !joinedEvents.isEmpty();
+		if (lastXp >= 0 && xp > lastXp && woodcutting)
 		{
 			int gained = xp - lastXp;
 			sessions.recordXp(gained);
@@ -317,6 +650,19 @@ public class ComprehensiveWoodcuttingPlugin extends Plugin
 		{
 			logAttribution.onInventoryGain(entry.getKey(), entry.getValue());
 		}
+
+		int used = 0;
+		for (Item item : event.getItemContainer().getItems())
+		{
+			if (item.getId() != -1)
+			{
+				used++;
+			}
+		}
+		if (alerts.inventoryFilled(used >= 28, chopState.isChopping()))
+		{
+			notifier.notify(config.inventoryFullNotification(), "Your inventory is full.");
+		}
 	}
 
 	@Subscribe
@@ -329,8 +675,36 @@ public class ComprehensiveWoodcuttingPlugin extends Plugin
 		if (event.getMessage().contains(NEST_MESSAGE))
 		{
 			sessions.recordNest();
+			notifier.notify(config.nestNotification(), "A bird's nest fell out of the tree!");
 			debug("Bird's nest counted (session total: " + sessions.getCurrent().getNests() + ")");
 		}
+	}
+
+	@Subscribe
+	public void onItemSpawned(ItemSpawned event)
+	{
+		// Nests drop at your feet; the chat message says a nest fell, the ground item says which kind
+		NestType type = NestType.forItem(event.getItem().getId());
+		Player player = client.getLocalPlayer();
+		if (type == null || player == null || !chopState.choppedWithin(5)
+			|| event.getTile().getWorldLocation().distanceTo(player.getWorldLocation()) > 1)
+		{
+			return;
+		}
+		sessions.recordNestType(type);
+		if (type == NestType.CLUE)
+		{
+			notifier.notify(config.clueNestNotification(), "It's a clue nest!");
+		}
+		debug("Nest type: " + type.getLabel());
+	}
+
+	/**
+	 * @return the latest panel snapshot, for the in-game stats box
+	 */
+	public PanelSnapshot getLatestSnapshot()
+	{
+		return latestSnapshot;
 	}
 
 	@Subscribe
@@ -432,6 +806,7 @@ public class ComprehensiveWoodcuttingPlugin extends Plugin
 	private void loadGoals()
 	{
 		goals.clear();
+		alerts.resetGoals();
 		String json = configManager.getRSProfileConfiguration(ComprehensiveWoodcuttingConfig.GROUP,
 			ComprehensiveWoodcuttingConfig.GOALS_KEY);
 		if (json == null || json.isEmpty())
@@ -484,8 +859,11 @@ public class ComprehensiveWoodcuttingPlugin extends Plugin
 		Totals session = Totals.of(current, now);
 		Totals overall = overallTotals(now);
 		Duration elapsed = current == null ? Duration.ZERO : current.getElapsed(now);
+		Duration active = Duration.ofMillis(session.getActiveMillis());
+		// Rates and ETAs use active time or total time depending on the setting
+		Duration rateTime = config.rateBasis() == RateBasis.ACTIVE ? active : elapsed;
 		PriceMode priceMode = config.priceMode();
-		long xpPerHour = Rates.perHour(session.getXp(), elapsed);
+		long xpPerHour = Rates.perHour(session.getXp(), rateTime);
 		long gp = priceMode == PriceMode.HIGH_ALCH ? session.getHaValue() : session.getGeValue();
 
 		boolean loggedIn = client.getGameState() == GameState.LOGGED_IN;
@@ -498,23 +876,33 @@ public class ComprehensiveWoodcuttingPlugin extends Plugin
 		List<GoalProgress> progress = new ArrayList<>();
 		for (Goal goal : goals)
 		{
-			progress.add(GoalEvaluator.evaluate(goal, skillXp, session, overall, elapsed, priceMode));
+			progress.add(GoalEvaluator.evaluate(goal, skillXp, session, overall, rateTime, priceMode));
+		}
+		if (loggedIn)
+		{
+			for (GoalProgress done : alerts.newlyCompleted(progress))
+			{
+				notifier.notify(config.goalNotification(), "Goal complete: " + done.getGoal().describe());
+			}
 		}
 
 		PanelSnapshot snapshot = PanelSnapshot.builder()
 			.loggedIn(loggedIn)
 			.sessionRunning(current != null)
 			.elapsed(elapsed)
+			.active(active)
+			.rateTime(rateTime)
 			.session(session)
 			.lifetime(overall)
 			.xpPerHour(xpPerHour)
-			.logsPerHour(Rates.perHour(session.getTotalLogs(), elapsed))
-			.gpPerHour(Rates.perHour(gp, elapsed))
+			.logsPerHour(Rates.perHour(session.getTotalLogs(), rateTime))
+			.gpPerHour(Rates.perHour(gp, rateTime))
 			.priceMode(priceMode)
 			.nextLevel(nextLevel)
 			.nextLevelEta(nextLevelEta)
 			.goals(progress)
 			.build();
+		latestSnapshot = snapshot;
 		SwingUtilities.invokeLater(() -> target.update(snapshot));
 	}
 

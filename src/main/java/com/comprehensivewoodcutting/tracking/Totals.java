@@ -1,5 +1,6 @@
 package com.comprehensivewoodcutting.tracking;
 
+import com.comprehensivewoodcutting.data.NestType;
 import com.comprehensivewoodcutting.data.TreeType;
 import com.comprehensivewoodcutting.persistence.SessionRecord;
 import java.time.Instant;
@@ -19,8 +20,11 @@ public class Totals
 	private long geValue;
 	private long haValue;
 	private long millis;
+	private long activeMillis;
+	private int forestryEvents;
 	private int sessions;
 	private final Map<TreeType, Integer> logs = new EnumMap<>(TreeType.class);
+	private final Map<NestType, Integer> nestTypes = new EnumMap<>(NestType.class);
 
 	public static Totals of(WoodcuttingSession session, Instant now)
 	{
@@ -32,8 +36,11 @@ public class Totals
 			totals.geValue = session.getGeValue();
 			totals.haValue = session.getHaValue();
 			totals.millis = session.getElapsed(now).toMillis();
+			totals.activeMillis = session.getActiveMillis();
+			totals.forestryEvents = session.getForestryEvents();
 			totals.sessions = 1;
 			totals.logs.putAll(session.getLogs());
+			totals.nestTypes.putAll(session.getNestTypes());
 		}
 		return totals;
 	}
@@ -45,9 +52,12 @@ public class Totals
 		totals.nests = record.getNests();
 		totals.geValue = record.getGeValue();
 		totals.haValue = record.getHaValue();
-		totals.millis = Math.max(0, record.getEndMillis() - record.getStartMillis());
+		totals.millis = record.durationMillis();
+		totals.activeMillis = record.effectiveActiveMillis();
+		totals.forestryEvents = record.getForestryEvents();
 		totals.sessions = 1;
 		totals.logs.putAll(record.logsByType());
+		totals.nestTypes.putAll(record.nestsByType());
 		return totals;
 	}
 
@@ -59,15 +69,24 @@ public class Totals
 		sum.geValue = geValue + other.geValue;
 		sum.haValue = haValue + other.haValue;
 		sum.millis = millis + other.millis;
+		sum.activeMillis = activeMillis + other.activeMillis;
+		sum.forestryEvents = forestryEvents + other.forestryEvents;
 		sum.sessions = sessions + other.sessions;
 		sum.logs.putAll(logs);
 		other.logs.forEach((type, count) -> sum.logs.merge(type, count, Integer::sum));
+		sum.nestTypes.putAll(nestTypes);
+		other.nestTypes.forEach((type, count) -> sum.nestTypes.merge(type, count, Integer::sum));
 		return sum;
 	}
 
 	public Map<TreeType, Integer> getLogs()
 	{
 		return Collections.unmodifiableMap(logs);
+	}
+
+	public Map<NestType, Integer> getNestTypes()
+	{
+		return Collections.unmodifiableMap(nestTypes);
 	}
 
 	public int getTotalLogs()

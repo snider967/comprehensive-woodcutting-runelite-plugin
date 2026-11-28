@@ -1,5 +1,6 @@
 package com.comprehensivewoodcutting.tracking;
 
+import com.comprehensivewoodcutting.data.NestType;
 import com.comprehensivewoodcutting.data.TreeType;
 import java.time.Duration;
 import java.time.Instant;
@@ -21,7 +22,13 @@ public class WoodcuttingSession
 	private int nests;
 	private long geValue;
 	private long haValue;
+	/**
+	 * Time spent chopping or taking part in Forestry events, as opposed to wall-clock time.
+	 */
+	private long activeMillis;
+	private int forestryEvents;
 	private final Map<TreeType, Integer> logs = new EnumMap<>(TreeType.class);
+	private final Map<NestType, Integer> nestTypes = new EnumMap<>(NestType.class);
 
 	public WoodcuttingSession(Instant start)
 	{
@@ -45,6 +52,21 @@ public class WoodcuttingSession
 		nests++;
 	}
 
+	void addNestType(NestType type)
+	{
+		nestTypes.merge(type, 1, Integer::sum);
+	}
+
+	void addActive(long millis)
+	{
+		activeMillis += millis;
+	}
+
+	void addForestryEvent()
+	{
+		forestryEvents++;
+	}
+
 	void end(Instant when)
 	{
 		end = when;
@@ -58,6 +80,11 @@ public class WoodcuttingSession
 	public Map<TreeType, Integer> getLogs()
 	{
 		return Collections.unmodifiableMap(logs);
+	}
+
+	public Map<NestType, Integer> getNestTypes()
+	{
+		return Collections.unmodifiableMap(nestTypes);
 	}
 
 	public int getTotalLogs()

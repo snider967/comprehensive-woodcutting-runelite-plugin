@@ -145,13 +145,18 @@ public class WoodcuttingPanel extends PluginPanel
 		Totals session = s.getSession();
 		sessionRows.removeAll();
 		sessionRows.add(row("Time", Rates.format(s.getElapsed())));
+		sessionRows.add(row("Active", Rates.format(s.getActive())));
 		sessionRows.add(row("XP", number(session.getXp()) + "  (" + number(s.getXpPerHour()) + "/hr)"));
 		sessionRows.add(row("Logs", number(session.getTotalLogs()) + "  (" + number(s.getLogsPerHour()) + "/hr)"));
 		if (s.getPriceMode() != PriceMode.HIDDEN)
 		{
 			sessionRows.add(row("GP", number(gp(session, s.getPriceMode())) + "  (" + number(s.getGpPerHour()) + "/hr)"));
 		}
-		sessionRows.add(row("Nests", number(session.getNests())));
+		sessionRows.add(row("Nests", nests(session)));
+		if (session.getForestryEvents() > 0)
+		{
+			sessionRows.add(row("Forestry events", number(session.getForestryEvents())));
+		}
 		if (s.getNextLevel() > 0)
 		{
 			sessionRows.add(row("Level " + s.getNextLevel() + " in", Rates.format(s.getNextLevelEta())));
@@ -167,7 +172,7 @@ public class WoodcuttingPanel extends PluginPanel
 		treeRows.setVisible(!logs.isEmpty());
 		for (Map.Entry<TreeType, Integer> entry : logs.entrySet())
 		{
-			long perHour = Rates.perHour(entry.getValue(), s.getElapsed());
+			long perHour = Rates.perHour(entry.getValue(), s.getRateTime());
 			treeRows.add(row(entry.getKey().getDisplayName(), number(entry.getValue()) + "  (" + number(perHour) + "/hr)"));
 		}
 		treeRows.revalidate();
@@ -240,13 +245,15 @@ public class WoodcuttingPanel extends PluginPanel
 		lifetimeRows.removeAll();
 		lifetimeRows.add(row("Sessions", number(lifetime.getSessions())));
 		lifetimeRows.add(row("Time", Rates.format(Duration.ofMillis(lifetime.getMillis()))));
+		lifetimeRows.add(row("Active", Rates.format(Duration.ofMillis(lifetime.getActiveMillis()))));
 		lifetimeRows.add(row("XP", number(lifetime.getXp())));
 		lifetimeRows.add(row("Logs", number(lifetime.getTotalLogs())));
 		if (priceMode != PriceMode.HIDDEN)
 		{
 			lifetimeRows.add(row("GP", number(gp(lifetime, priceMode))));
 		}
-		lifetimeRows.add(row("Nests", number(lifetime.getNests())));
+		lifetimeRows.add(row("Nests", nests(lifetime)));
+		lifetimeRows.add(row("Forestry events", number(lifetime.getForestryEvents())));
 		lifetimeRows.revalidate();
 		lifetimeRows.repaint();
 	}
@@ -291,6 +298,21 @@ public class WoodcuttingPanel extends PluginPanel
 	{
 		c.gridy++;
 		add(component, c);
+	}
+
+	/**
+	 * Nest count with a breakdown by kind, e.g. "3 (2 seed, 1 clue)".
+	 */
+	private static String nests(Totals totals)
+	{
+		StringBuilder sb = new StringBuilder(number(totals.getNests()));
+		if (!totals.getNestTypes().isEmpty())
+		{
+			List<String> parts = new ArrayList<>();
+			totals.getNestTypes().forEach((type, count) -> parts.add(count + " " + type.getLabel()));
+			sb.append(" (").append(String.join(", ", parts)).append(")");
+		}
+		return sb.toString();
 	}
 
 	private static long gp(Totals totals, PriceMode mode)

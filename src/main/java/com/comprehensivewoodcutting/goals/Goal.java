@@ -56,13 +56,16 @@ public class Goal
 				what = String.format("%,d %s logs", target, tree == null ? "?" : tree.getDisplayName());
 				break;
 			case TIME:
-				what = target + " min chopping";
+				what = target + " min active";
 				break;
 			case GP:
 				what = String.format("%,d GP", target);
 				break;
 			case NESTS:
 				what = target + " nests";
+				break;
+			case FORESTRY_EVENTS:
+				what = target + " Forestry events";
 				break;
 			default:
 				what = String.valueOf(target);

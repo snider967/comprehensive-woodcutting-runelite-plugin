@@ -135,35 +135,112 @@ Each phase ends with something you can run in the dev client.
 
 ---
 
-## 7. Status and handoff (updated 2026-11-27)
+## 7. Status and handoff (updated 2026-11-28)
 
-**Done**
-- **Phase 0 (environment):** Git, JDK 11 (Temurin), GitHub CLI and IntelliJ are installed. The project is built from `runelite/example-plugin` and renamed. The plugin loads in the dev client.
-- **Phase 1 (core tracking):** tested in game and working.
-  - `data/TreeType`: 17 tree types, each with its log item ID and in-game tree names.
-  - `data/WoodcuttingAnimations`: the same chopping animation set as RuneLite's core Woodcutting plugin, felling axes included.
-  - `tracking/ChopStateTracker`: chopping state from the animation, with a 3-tick grace period between swings.
-  - `tracking/InventoryLogDiff` and `tracking/LogAttribution`: logs are counted from inventory gains. A Woodcutting XP drop while chopping with no new inventory log counts one log of the last tree clicked "Chop down"/"Cut". This covers an open log basket (which plugins can't read) and infernal axe burns.
-  - `tracking/SessionTracker`, `WoodcuttingSession`, `Rates`: session totals, per-hour rates and time to level. A session starts on the first activity and ends on logout (a login screen during a world hop is ignored) or `::cwreset`.
-  - Debug chat lines prefixed `[CW]` (config "Debug chat messages", default on), plus the `::cwstats` and `::cwreset` chat commands.
-  - 21 unit tests in `src/test/java/.../tracking`.
+### Where things stand
+- **Git:** the last commit is `8c3c41a` (Phase 2), pushed to `origin/main`. Everything from Phases 3–5 and the extras is **uncommitted** in the working tree: 15 modified files and about 20 new ones. Don't run `git checkout`/`reset`/`stash` before committing, or the work is lost.
+- **Build:** `./gradlew build` passes with 58 unit tests (checked 2026-11-28).
+- **Next step:** Vivian runs the in-game checklist below. Then: fix what's reported, commit and push (only when asked), then Phase 6.
 
-**Verified in game:** log counts per tree, log basket logs, XP, `::cwstats`, withdrawn logs not counted, logout ends the session, a World Switcher hop keeps it.
+### Resuming in a new session
+1. Read this section and the checklist results Vivian reports, by checklist number.
+2. For each failure, find the code in the file map below. Turn on "Debug messages" (Debug settings) for chat output about logs, XP and nests.
+3. Re-run `./gradlew build` after fixes. Vivian re-tests with `./gradlew run`.
+4. When Vivian says so, commit (for example "Add alerts, tree overlays, respawn timers and Forestry helper") and push.
 
-**Not verified yet:** `::cwreset`, nest counting, infernal axe burns, Forestry double logs.
+### File map (`src/main/java/com/comprehensivewoodcutting/`)
+| Area | Files |
+|---|---|
+| Wiring, events, alerts, history I/O | `ComprehensiveWoodcuttingPlugin`, `ComprehensiveWoodcuttingConfig`, `PriceMode`, `RateBasis` |
+| Game data | `data/TreeType`, `WoodcuttingAnimations`, `StumpIds`, `ForestryEvent`, `ForestryHelpers`, `NestType` |
+| Session logic | `tracking/ChopStateTracker`, `InventoryLogDiff`, `LogAttribution`, `SessionTracker`, `WoodcuttingSession`, `Totals`, `Rates`, `AlertTracker` |
+| Trees and Forestry state | `tracking/TreeTracker`, `TreeRespawn`, `ForestryTracker` |
+| Goals | `goals/Goal`, `GoalType`, `GoalScope`, `GoalProgress`, `GoalEvaluator` |
+| History | `persistence/SessionRecord`, `SessionHistoryStore`, `CsvExporter` |
+| Sidebar | `ui/WoodcuttingPanel`, `PanelSnapshot`, `PanelListener`, `GoalDialog`, `PanelIcon` |
+| Overlays | `ui/TreeOverlay`, `TreeMinimapOverlay`, `ForestryOverlay`, `ForestryInfoOverlay`, `SessionStatsOverlay` |
 
-**Known limitations**
-- Session time includes idle time, so rates don't pause.
-- Any Woodcutting XP counts toward the session, including lamps.
+### Phase 6 to-do (after testing)
+- Decide on the overlap with the core Woodcutting plugin (see Known limitations). Likely: keep the overlapping features but turn them off by default.
+- Remove or hide the debug setting and the `::cwstats`/`::cwreset` commands, or document them.
+- README with screenshots of the panel, overlays and the Forestry box; a check of the icon size.
+- Performance check: no allocation-heavy work in the overlays each frame.
+- Open the Plugin Hub PR (`plugins/comprehensive-woodcutting` with the repo URL and commit hash), with the `Generated-by: Claude Code` footer from `AGENTS.md`.
 
-**Next: Phase 2 (sidebar panel)**
-1. `ui/WoodcuttingPanel` with a `NavigationButton`. Live totals, rates, GP/hr (setting: GE / high alch / hidden), and per-tree rows.
-2. A goals model and editor for every goal type (level, XP, logs total or per type, time, GP, nests), session or lifetime, with progress bars and ETAs.
-3. `persistence/SessionHistoryStore`: JSON lines per account through RuneLite's `Filepath` utility (`internalName = "comprehensivewoodcutting"`), using the injected `Gson`. Save on logout and reset, keep a running lifetime summary, page through history, and export CSV with `Filepath.Chooser`.
-4. Once the panel shows the same information, remove or tone down the `[CW]` debug chat lines.
+| Phase | State |
+|---|---|
+| 0: Environment | Done |
+| 1: Core tracking | Done, tested in game |
+| 2: Sidebar panel, goals, history | Done, tested in game (new goal bar colours not yet checked) |
+| 3: Alerts | Written and unit tested, **not tested in game** |
+| 4: Tree highlights and respawn timers | Written and unit tested, **not tested in game** |
+| 5: Forestry helper | Written and unit tested, **not tested in game** |
+| Extras (see below) | Written and unit tested, **not tested in game** |
+| 6: Polish and Hub submission | Not started |
 
-**Working notes**
+Phases 3–5 and the extras were written while unattended and stay uncommitted until they're tested.
+
+### Extras added after Phase 5
+- **XP filter:** only Woodcutting XP earned while chopping (within about 6 s) or during a joined Forestry event counts. XP lamps no longer inflate a session.
+- **Active time:** time spent chopping, or in a Forestry event you joined, is tracked separately from total time. A "Rates based on" setting (default: active) controls per-hour rates and ETAs. "Chop for minutes" goals count active time. History lines saved before this use their full duration as active time.
+- **Forestry events joined:** an event counts as joined if you chopped within about 12 s before it started, matching the game's rule for full rewards. The count shows in the session, lifetime, history CSV, and a new "Join Forestry events" goal type.
+- **Nest types:** seed, ring, egg, clue and empty nests are told apart by the ground item that appears at your feet. They show as "Nests 3 (2 seed, 1 clue)", with a separate "Clue nest" alert (on by default) and CSV columns.
+- **In-game stats box** (Panel settings, off by default): active time, XP/hr, logs/hr, GP/hr, time to level and the first unfinished goal.
+- **CSV** gained active_minutes, forestry_events and one column per nest type, added at the end so older spreadsheets still line up.
+
+### How Phases 3–5 work
+- **Alerts** use RuneLite's `Notifier` with one `Notification` setting each (so each can have its own sound, tray or flash settings): stopped chopping (after a configurable delay, default 3 s), inventory full, tree fell, bird's nest, level up, goal complete, Forestry event started. `tracking/AlertTracker` makes each fire once per change.
+- **Respawn timers** use the game's own countdown. The client runs script 5474 when a stump appears, with the stump's coordinates and exact respawn ticks; `onScriptPreFired` reads it (the same source as core). `data/StumpIds` holds the 106 stump IDs from the core plugin, written with gameval names.
+- **Tree highlights** recognise trees by object name and a "Chop"/"Cut" action, so every tree variant works without an ID list. Colours depend on boosted Woodcutting level vs `TreeType.level` (OSRS Wiki). Styles: outline, hull or tile, plus optional minimap dots.
+- **Forestry**: `data/ForestryEvent` lists all 9 events with their NPC/object IDs, a duration and instructions from the wiki. `tracking/ForestryTracker` starts an event on its first entity and ends it on its last, and doesn't restart it across a scene reload. The overlays show an info box (event, approximate time left, what to do) and highlights:
+  - The correct ritual circle is the one whose letter and number (shape/colour) no other circle shares.
+  - Flowering bushes are coloured by pair.
+  - The anima-infused root is highlighted gold.
+  - Fox traps, beehives, pheasant nests, rainbows, sapling ingredients and unpruned entlings are highlighted.
+  - The fox and pheasants are highlighted orange.
+  - Each entling shows the prune option it's asking for.
+
+### Known limitations and risks
+- **Overlap with core:** RuneLite's core Woodcutting plugin also has respawn timers, Forestry notifications and some Forestry highlights. Before Hub submission, decide what this plugin does differently, or make overlapping features off by default.
+- **Forestry events seen from a distance** don't count as joined unless you were chopping when they started.
+- **Struggling Sapling:** the mulch ingredient order isn't solved, only highlighted.
+- **Flowering bush pairs** are coloured by NPC ID, assuming bushes with the same ID are a pair.
+- **Ritual circles:** assumes the A–D letter and 1–4 number in the NPC names are shape and colour.
+- **Entling hints** depend on the entling saying its request as overhead text.
+
+### In-game test checklist for Phases 3–5 and extras
+Restart the dev client (`./gradlew run`). New settings sections: Alerts, Tree highlights, Respawn timers, Forestry.
+
+**Alerts**
+1. Chop, then stand still for more than 3 seconds. You should get one "You've stopped chopping." Walking straight to the next tree shouldn't trigger it.
+2. Fill your inventory while chopping (basket closed): one "Your inventory is full."
+3. Turn on "Tree fell" and chop a tree until it becomes a stump: "Your tree fell."
+4. Goals: add a session goal that's nearly done (e.g. 1 log). Finishing it should send "Goal complete: ...". Logging back in shouldn't repeat it.
+5. Level up, nests and Forestry starts are worth checking when they happen.
+
+**Tree highlights**
+6. Trees you can cut should be outlined green. Switch "Highlight trees" to "All trees" and higher-level trees should show red.
+7. Try the Hull and Tile styles, "Include normal trees", and minimap dots.
+8. Hop worlds or walk to a new area: highlights should follow and nothing should be left floating.
+
+**Respawn timers**
+9. When any stump appears (yours or someone else's), a pie and seconds countdown should show, turning green for the last 10 seconds. Check whether it hits 0 as the tree grows back.
+10. Try each timer style.
+
+**Forestry** (chop near other players or in a busy spot until an event spawns)
+11. A notification and an info box (top left) should show the event name, time left and instructions.
+12. Check each event's highlights as you see them, especially the ritual circle (does standing on the highlighted one work?), the bush colour pairs, and the entling hints.
+13. The info box should disappear when the event ends.
+
+**Extras**
+14. Chop for a bit, idle for a minute, then chop again. "Active" in the panel should stop while you idle, and total "Time" shouldn't. Switch "Rates based on" and the per-hour numbers should change.
+15. Rub an XP lamp on Woodcutting (if you have one): the session XP shouldn't change.
+16. When a nest drops, the Nests row should show its kind. A clue nest should alert.
+17. Turn on "In-game stats box": a small box should appear top left while a session is running.
+18. Export CSV again and check the new columns at the end.
+
+### Working notes
 - Build and test: `./gradlew build`. Run the dev client: `./gradlew run`.
-- Logging in with a Jagex account: launch RuneLite once from the Jagex Launcher with `--insecure-write-credentials` set in "RuneLite (configure)". That writes `~/.runelite/credentials.properties`, which the dev client then uses. Never commit or share that file.
-- Follow `AGENTS.md` (RuneLite's plugin guidelines). In particular: use gameval constants, use `Filepath` for file I/O, no reflection, and no blocking I/O on the client thread.
+- Logging in with a Jagex account: launch RuneLite once from the Jagex Launcher with `--insecure-write-credentials` set in "RuneLite (configure)". The dev client then uses `~/.runelite/credentials.properties`. Never commit or share that file.
+- Follow `AGENTS.md` (RuneLite's plugin guidelines): gameval constants, `Filepath` for file I/O, no reflection, no blocking I/O on the client thread, and no deprecated client calls (use `client.getTopLevelWorldView()`).
 - Commits use the noreply address `25707160+snider967@users.noreply.github.com`, set in this repo's git config.

@@ -1,5 +1,6 @@
 package com.comprehensivewoodcutting.persistence;
 
+import com.comprehensivewoodcutting.data.NestType;
 import com.comprehensivewoodcutting.data.TreeType;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -26,6 +27,11 @@ public final class CsvExporter
 		{
 			sb.append(',').append(type.name().toLowerCase()).append("_logs");
 		}
+		sb.append(",active_minutes,forestry_events");
+		for (NestType type : NestType.values())
+		{
+			sb.append(',').append(type.name().toLowerCase()).append("_nests");
+		}
 		sb.append('\n');
 
 		for (SessionRecord record : records)
@@ -42,6 +48,13 @@ public final class CsvExporter
 			for (TreeType type : TreeType.values())
 			{
 				sb.append(',').append(logs.getOrDefault(type, 0));
+			}
+			sb.append(',').append(record.effectiveActiveMillis() / 60_000)
+				.append(',').append(record.getForestryEvents());
+			Map<NestType, Integer> nests = record.nestsByType();
+			for (NestType type : NestType.values())
+			{
+				sb.append(',').append(nests.getOrDefault(type, 0));
 			}
 			sb.append('\n');
 		}

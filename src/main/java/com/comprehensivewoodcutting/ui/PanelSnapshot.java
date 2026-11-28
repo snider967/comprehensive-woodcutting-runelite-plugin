@@ -19,6 +19,14 @@ public class PanelSnapshot
 	boolean loggedIn;
 	boolean sessionRunning;
 	Duration elapsed;
+	/**
+	 * Time spent chopping or in Forestry events this session.
+	 */
+	Duration active;
+	/**
+	 * The time rates are worked out over: active or total, per the rate basis setting.
+	 */
+	Duration rateTime;
 	Totals session;
 	Totals lifetime;
 	long xpPerHour;

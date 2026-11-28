@@ -1,5 +1,6 @@
 package com.comprehensivewoodcutting.tracking;
 
+import com.comprehensivewoodcutting.data.NestType;
 import com.comprehensivewoodcutting.data.TreeType;
 import java.time.Clock;
 import java.time.Instant;
@@ -54,6 +55,36 @@ public class SessionTracker
 	public void recordNest()
 	{
 		session().addNest();
+	}
+
+	public void recordNestType(NestType type)
+	{
+		if (type != null)
+		{
+			session().addNestType(type);
+		}
+	}
+
+	/**
+	 * Adds active time to the running session. Doesn't start a session on its own.
+	 */
+	public void recordActive(long millis)
+	{
+		if (current != null && millis > 0)
+		{
+			current.addActive(millis);
+		}
+	}
+
+	/**
+	 * Counts a Forestry event toward the running session. Doesn't start a session on its own.
+	 */
+	public void recordForestryEvent()
+	{
+		if (current != null)
+		{
+			current.addForestryEvent();
+		}
 	}
 
 	/**
